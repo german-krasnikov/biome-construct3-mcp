@@ -48,8 +48,9 @@ def command(*args, cwd):
 def test_cli_offline(tmp_path, monkeypatch):
     monkeypatch.setenv("BIOME_CONSTRUCT3_PROJECT", str(tmp_path / "not-present.c3proj"))
     assert command("list", cwd=tmp_path).stdout.splitlines() == [
-        "find_nodes", "get_node_components", "get_node_property",
-        "get_scene_tree", "set_node_property",
+        "find_nodes", "get_event_sheet", "get_family", "get_layout",
+        "get_node_components", "get_node_property", "get_object_type",
+        "get_project", "get_scene_tree", "set_node_property",
     ]
     assert "expected_value" in command("describe", "set_node_property", cwd=tmp_path).stdout
     assert "construct3-scene" in command("skills", cwd=tmp_path).stdout
@@ -143,6 +144,106 @@ def test_get_node_components_invalid_path():
     bridge = ConstructBridge()
     with pytest.raises(ConstructError, match="layout/UID"):
         asyncio.run(bridge.get_node_components(path="bad"))
+
+
+# ── Batch 2b: new read tools (RED before bridge methods exist) ────────────
+
+_MOCK_PROJECT_SUMMARY = {
+    "project": {"name": "Test", "viewportWidth": 1280, "viewportHeight": 720, "firstLayout": "Start"},
+    "statistics": {"objectTypes": 1, "eventSheets": 1, "layouts": 1, "families": 0},
+    "lists": {"objects": ["BiomeBlock"], "eventSheets": ["Game"], "layouts": ["Start"]},
+}
+
+_MOCK_EVENT_SHEET = {"name": "Game", "sid": 1, "events": []}
+
+
+def _patch_upstream_for(monkeypatch, responses: dict):
+    """Flexible mock: responses maps upstream tool name → result."""
+    @asynccontextmanager
+    async def mock_connect(project):
+        yield MagicMock()
+
+    async def mock_call(client, tool_name, /, **args):
+        if tool_name not in responses:
+            raise ConstructError(f"Mock: unexpected tool call {tool_name!r}")
+        return responses[tool_name]
+
+    async def mock_check_schema(client, tool_name, schema):
+        pass
+
+    monkeypatch.setattr("construct3_mcp.bridge.connect", mock_connect)
+    monkeypatch.setattr("construct3_mcp.bridge.call", mock_call)
+    monkeypatch.setattr("construct3_mcp.bridge.check_schema", mock_check_schema)
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: Path("/fake/project.c3proj"))
+
+
+def test_get_project_returns_project_key(monkeypatch):
+    _patch_upstream_for(monkeypatch, {"get_project_summary": _MOCK_PROJECT_SUMMARY})
+    result = asyncio.run(ConstructBridge().get_project_summary())
+    assert "project" in result
+    assert result["project"]["viewportWidth"] == 1280
+
+
+def test_get_project_includes_saved_with_release(monkeypatch, tmp_path):
+    """get_project_summary must add savedWithRelease from .c3proj when upstream omits it."""
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text(json.dumps({"savedWithRelease": 405, "name": "Test"}))
+    _patch_upstream_for(monkeypatch, {"get_project_summary": _MOCK_PROJECT_SUMMARY})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_project_summary())
+    assert result["savedWithRelease"] == 405
+
+
+def test_get_layout_returns_layout_name(monkeypatch):
+    _patch_upstream_for(monkeypatch, {"get_layout_details": _MOCK_LAYOUT})
+    result = asyncio.run(ConstructBridge().get_layout_details(name="Start"))
+    assert result["name"] == "Start"
+
+
+def test_get_object_type_returns_plugin_id(monkeypatch):
+    _patch_upstream_for(monkeypatch, {"get_object_details": _MOCK_TYPE})
+    result = asyncio.run(ConstructBridge().get_object_details(name="BiomeBlock"))
+    assert result["plugin-id"] == "Sprite"
+
+
+def test_get_event_sheet_returns_name(monkeypatch):
+    _patch_upstream_for(monkeypatch, {"get_eventsheet_details": _MOCK_EVENT_SHEET})
+    result = asyncio.run(ConstructBridge().get_eventsheet_details(name="Game"))
+    assert result["name"] == "Game"
+
+
+def test_get_family_returns_members(monkeypatch, tmp_path):
+    families_dir = tmp_path / "families"
+    families_dir.mkdir()
+    (families_dir / "Enemies.json").write_text(json.dumps({
+        "name": "Enemies", "plugin-id": "Sprite",
+        "members": ["Enemy"], "instanceVariables": [], "behaviorTypes": [],
+    }))
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: tmp_path / "project.c3proj")
+    result = asyncio.run(ConstructBridge()._get_family_impl(name="Enemies"))
+    assert result["members"] == ["Enemy"]
+    assert result["pluginId"] == "Sprite"
+
+
+def test_get_family_missing_raises_construct_error(monkeypatch, tmp_path):
+    (tmp_path / "families").mkdir()
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: tmp_path / "project.c3proj")
+    with pytest.raises(ConstructError, match="Family not found"):
+        asyncio.run(ConstructBridge()._get_family_impl(name="Unknown"))
+
+
+def test_get_family_rejects_traversal(monkeypatch, tmp_path):
+    """Path traversal must be rejected before any I/O (CRITICAL guard)."""
+    families_dir = tmp_path / "families"
+    families_dir.mkdir()
+    (families_dir / "Enemies.json").write_text(json.dumps({"name": "Enemies", "members": []}))
+    # Place a file one level above families/ to prove containment
+    (tmp_path / "secret.json").write_text(json.dumps({"name": "secret", "members": ["LEAKED"]}))
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: tmp_path / "project.c3proj")
+
+    for bad_name in ("../secret", "../../etc/passwd", "/etc/passwd", "sub/../../secret"):
+        with pytest.raises(ConstructError, match="[Ii]nvalid|traversal|family name"):
+            asyncio.run(ConstructBridge()._get_family_impl(name=bad_name))
 
 
 # ── Batch 3: integration with mocked upstream ─────────────────────────────

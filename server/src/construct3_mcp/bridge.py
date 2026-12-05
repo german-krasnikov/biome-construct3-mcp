@@ -1,6 +1,7 @@
 """Bind canonical scene tools to Construct's folder layout model."""
 
 import asyncio
+import json
 import math
 import os
 from collections.abc import Iterator
@@ -15,6 +16,8 @@ from .upstream import ConstructError, call, check_schema, connect
 LAYOUT_TOOL = "get_layout_details"
 UPDATE_TOOL = "update_instance"
 OBJECT_TOOL = "get_object_details"
+EVENTSHEET_TOOL = "get_eventsheet_details"
+PROJECT_TOOL = "get_project_summary"
 
 
 def project_file() -> Path:
@@ -243,6 +246,82 @@ class ConstructBridge:
             await check_schema(client, LAYOUT_TOOL, {"name": "string"})
             info = await call(client, LAYOUT_TOOL, name=layout)
         return {"path": path, "prop": prop, "value": property_value(info, uid, prop)}
+
+    async def get_project_summary(self) -> dict:
+        """Return project metadata via upstream, augmented with savedWithRelease.
+
+        Recorded reason: upstream get_project_summary omits savedWithRelease from
+        the project.c3proj metadata object; we read the one file project_file()
+        already resolves to add this single field to the returned payload.
+        """
+        project = project_file()
+        async with connect(project) as client:
+            await check_schema(client, PROJECT_TOOL, {})
+            result = await call(client, PROJECT_TOOL)
+        try:
+            c3proj_data = json.loads(project.read_text(encoding="utf-8"))
+            saved_with_release = c3proj_data.get("savedWithRelease")
+        except (OSError, ValueError):
+            saved_with_release = None
+        if saved_with_release is not None:
+            result = {**result, "savedWithRelease": saved_with_release}
+        return result
+
+    async def get_layout_details(self, *, name: str) -> dict:
+        """Return full layout data (layers + instances) via upstream get_layout_details."""
+        if not name or len(name) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply a layout name")
+        async with connect(project_file()) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            return await call(client, LAYOUT_TOOL, name=name)
+
+    async def get_object_details(self, *, name: str) -> dict:
+        """Return object type details via upstream get_object_details."""
+        if not name or len(name) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply an object type name")
+        async with connect(project_file()) as client:
+            await check_schema(client, OBJECT_TOOL, {"name": "string"})
+            return await call(client, OBJECT_TOOL, name=name)
+
+    async def get_eventsheet_details(self, *, name: str) -> dict:
+        """Return full event sheet data via upstream get_eventsheet_details."""
+        if not name or len(name) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply an event sheet name")
+        async with connect(project_file()) as client:
+            await check_schema(client, EVENTSHEET_TOOL, {"name": "string"})
+            return await call(client, EVENTSHEET_TOOL, name=name)
+
+    async def _get_family_impl(self, *, name: str) -> dict:
+        # Family files not exposed by upstream; direct read of project-relative path
+        # confirmed in C3 folder layout (families/<name>.json).
+        if not name or len(name) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply a family name")
+        # Reject any name containing path separators, NUL, or dot-dot segments
+        # before touching the filesystem (path traversal guard).
+        if "/" in name or "\\" in name or "\x00" in name or ".." in name.split("/"):
+            raise ConstructError(f"Invalid family name: {name!r}")
+        project = project_file()
+        families_root = (project.parent / "families").resolve()
+        family_path = (families_root / f"{name}.json").resolve()
+        # Containment check: resolved path must stay inside families_root
+        if not str(family_path).startswith(str(families_root) + os.sep) and family_path != families_root:
+            raise ConstructError(f"Invalid family name: {name!r}")
+        if not family_path.is_file():
+            raise ConstructError(f"Family not found: {name}")
+        try:
+            data = json.loads(family_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ConstructError(f"Cannot read family {name}: {error}") from error
+        return {
+            "name": data.get("name", name),
+            "pluginId": data.get("plugin-id", ""),
+            "members": data.get("members", []),
+            "instanceVariables": data.get("instanceVariables", []),
+            "behaviors": [
+                {"behaviorId": bt["behaviorId"], "name": bt["name"]}
+                for bt in data.get("behaviorTypes", [])
+            ],
+        }
 
     async def write_property(self, *, path: str, prop: str, value: float, expected_value: float) -> dict:
         layout, uid = address(path)

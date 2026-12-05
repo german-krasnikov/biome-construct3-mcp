@@ -43,3 +43,37 @@ TOOL get_node_components SCENE RO "Return behaviors, instance variables, and eff
   FUNC get_node_components
   ARG path str "Instance address returned by find_nodes (layout/UID)"
 END
+
+TOOL get_project SCENE RO "Return project metadata: viewport dimensions, firstLayout name, C3 release, addons, all type/layout/family/event-sheet names."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_project_summary
+END
+
+TOOL get_layout SCENE RO "Return layout geometry, layers and all placed instances with positions, angles, z-index, animationName, animationFrame, instance variable values."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_layout_details
+  ARG name str "Exact layout name"
+END
+
+TOOL get_object_type SCENE RO "Return an object type: pluginId, instance variables, behaviors, animations and frames."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_object_details
+  ARG name str "Exact object type name"
+END
+
+TOOL get_event_sheet SCENE RO "Return a full event sheet as raw JSON data for the event compiler."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_eventsheet_details
+  ARG name str "Exact event sheet name"
+END
+
+TOOL get_family SCENE RO "Return a family: member object type names, shared instance variables, shared behaviors."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC _get_family_impl
+  ARG name str "Exact family name"
+END

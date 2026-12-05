@@ -3,3 +3,8 @@ TOOL {id: get_node_property effect: RO args: [{name: path type: string} {name: p
 TOOL {id: set_node_property effect: RW_IDEM args: [{name: path type: string} {name: prop type: string} {name: value type: float} {name: expected_value type: float}]}
 TOOL {id: get_scene_tree effect: RO args: [{name: layout type: string} {name: depth type: int default: 3} {name: format type: string default: "text"}]}
 TOOL {id: get_node_components effect: RO args: [{name: path type: string}]}
+TOOL {id: get_project effect: RO args: []}
+TOOL {id: get_layout effect: RO args: [{name: name type: string}]}
+TOOL {id: get_object_type effect: RO args: [{name: name type: string}]}
+TOOL {id: get_event_sheet effect: RO args: [{name: name type: string}]}
+TOOL {id: get_family effect: RO args: [{name: name type: string}]}

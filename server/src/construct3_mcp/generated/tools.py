@@ -52,7 +52,40 @@ TOOL_SPECS = {'find_nodes': {'category': 'SCENE',
                          'effect': 'RO',
                          'tags': [],
                          'args': {'path': {'type': 'string',
-                                           'required': True}}}}
+                                           'required': True}}},
+ 'get_project': {'category': 'SCENE',
+                 'summary': 'Return project metadata: viewport dimensions, '
+                            'firstLayout name, C3 release, addons, all '
+                            'type/layout/family/event-sheet names.',
+                 'effect': 'RO',
+                 'tags': [],
+                 'args': {}},
+ 'get_layout': {'category': 'SCENE',
+                'summary': 'Return layout geometry, layers and all placed '
+                           'instances with positions, angles, z-index, '
+                           'animationName, animationFrame, instance variable '
+                           'values.',
+                'effect': 'RO',
+                'tags': [],
+                'args': {'name': {'type': 'string', 'required': True}}},
+ 'get_object_type': {'category': 'SCENE',
+                     'summary': 'Return an object type: pluginId, instance '
+                                'variables, behaviors, animations and frames.',
+                     'effect': 'RO',
+                     'tags': [],
+                     'args': {'name': {'type': 'string', 'required': True}}},
+ 'get_event_sheet': {'category': 'SCENE',
+                     'summary': 'Return a full event sheet as raw JSON data '
+                                'for the event compiler.',
+                     'effect': 'RO',
+                     'tags': [],
+                     'args': {'name': {'type': 'string', 'required': True}}},
+ 'get_family': {'category': 'SCENE',
+                'summary': 'Return a family: member object type names, shared '
+                           'instance variables, shared behaviors.',
+                'effect': 'RO',
+                'tags': [],
+                'args': {'name': {'type': 'string', 'required': True}}}}
 
 
 def register_all(server, bridge, invoke) -> None:
@@ -138,3 +171,76 @@ def register_all(server, bridge, invoke) -> None:
         path: Annotated[StrictStr, Field(description='Instance address returned by find_nodes (layout/UID)')],
     ) -> ToolResult:
         return await invoke(bridge.get_node_components, path=path)
+
+    @server.tool(
+        description='Return project metadata: viewport dimensions, firstLayout name, C3 release, addons, all type/layout/family/event-sheet names.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_project(
+    ) -> ToolResult:
+        return await invoke(bridge.get_project_summary)
+
+    @server.tool(
+        description='Return layout geometry, layers and all placed instances with positions, angles, z-index, animationName, animationFrame, instance variable values.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_layout(
+        *,
+        name: Annotated[StrictStr, Field(description='Exact layout name')],
+    ) -> ToolResult:
+        return await invoke(bridge.get_layout_details, name=name)
+
+    @server.tool(
+        description='Return an object type: pluginId, instance variables, behaviors, animations and frames.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_object_type(
+        *,
+        name: Annotated[StrictStr, Field(description='Exact object type name')],
+    ) -> ToolResult:
+        return await invoke(bridge.get_object_details, name=name)
+
+    @server.tool(
+        description='Return a full event sheet as raw JSON data for the event compiler.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_event_sheet(
+        *,
+        name: Annotated[StrictStr, Field(description='Exact event sheet name')],
+    ) -> ToolResult:
+        return await invoke(bridge.get_eventsheet_details, name=name)
+
+    @server.tool(
+        description='Return a family: member object type names, shared instance variables, shared behaviors.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_family(
+        *,
+        name: Annotated[StrictStr, Field(description='Exact family name')],
+    ) -> ToolResult:
+        return await invoke(bridge._get_family_impl, name=name)
