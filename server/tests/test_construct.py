@@ -194,6 +194,37 @@ def test_get_project_includes_saved_with_release(monkeypatch, tmp_path):
     assert result["savedWithRelease"] == 405
 
 
+def test_get_project_includes_files_list(monkeypatch, tmp_path):
+    """get_project_summary must add a 'files' dict listing font/sound/music paths."""
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text(json.dumps({"savedWithRelease": 1}))
+    (tmp_path / "fonts").mkdir()
+    (tmp_path / "fonts" / "Bold.ttf").write_bytes(b"TTF")
+    (tmp_path / "fonts" / "Regular.ttf").write_bytes(b"TTF")
+    (tmp_path / "sounds").mkdir()
+    (tmp_path / "sounds" / "click.ogg").write_bytes(b"OGG")
+    (tmp_path / "music").mkdir()
+    (tmp_path / "music" / "bg.ogg").write_bytes(b"OGG")
+    _patch_upstream_for(monkeypatch, {"get_project_summary": _MOCK_PROJECT_SUMMARY})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_project_summary())
+    files = result["files"]
+    assert sorted(files["fonts"]) == ["fonts/Bold.ttf", "fonts/Regular.ttf"]
+    assert sorted(files["sounds"]) == ["sounds/click.ogg"]
+    assert sorted(files["music"]) == ["music/bg.ogg"]
+
+
+def test_get_project_files_empty_dirs(monkeypatch, tmp_path):
+    """files lists are empty when the project has no fonts/sounds/music directories."""
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text(json.dumps({}))
+    _patch_upstream_for(monkeypatch, {"get_project_summary": _MOCK_PROJECT_SUMMARY})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_project_summary())
+    files = result["files"]
+    assert files == {"fonts": [], "sounds": [], "music": []}
+
+
 def test_get_layout_returns_layout_name(monkeypatch):
     _patch_upstream_for(monkeypatch, {"get_layout_details": _MOCK_LAYOUT})
     result = asyncio.run(ConstructBridge().get_layout_details(name="Start"))

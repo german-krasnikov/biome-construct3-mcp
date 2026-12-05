@@ -15,6 +15,27 @@ from .generated.policy import MAX_LABEL_LENGTH, MAX_RESULTS
 from .generated.policy import POSITION_FIELDS as POSITION_KEYS
 from .upstream import ConstructError, call, check_schema, connect
 
+_ASSET_DIRS = ("fonts", "sounds", "music")
+_ASSET_EXTS = {".ttf", ".otf", ".woff", ".woff2", ".ogg", ".mp3", ".wav", ".flac"}
+
+
+def _list_project_files(project_dir: Path) -> dict[str, list[str]]:
+    """Return relative paths of font/sound/music assets under the project folder."""
+    result: dict[str, list[str]] = {}
+    for sub in _ASSET_DIRS:
+        folder = project_dir / sub
+        if folder.is_dir():
+            paths = sorted(
+                f"{sub}/{p.name}"
+                for p in folder.iterdir()
+                if p.is_file() and p.suffix.lower() in _ASSET_EXTS
+            )
+        else:
+            paths = []
+        result[sub] = paths
+    return result
+
+
 LAYOUT_TOOL = "get_layout_details"
 UPDATE_TOOL = "update_instance"
 OBJECT_TOOL = "get_object_details"
@@ -398,6 +419,7 @@ class ConstructBridge:
             saved_with_release = None
         if saved_with_release is not None:
             result = {**result, "savedWithRelease": saved_with_release}
+        result = {**result, "files": _list_project_files(project.parent)}
         return result
 
     async def get_layout_details(self, *, name: str) -> dict:
