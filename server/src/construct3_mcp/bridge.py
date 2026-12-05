@@ -4,6 +4,8 @@ import asyncio
 import json
 import math
 import os
+import re
+import unicodedata
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from fnmatch import fnmatchcase
@@ -114,6 +116,137 @@ def property_value(layout: dict, uid: int, prop: str):
 def check_property(prop: str) -> None:
     if prop not in POSITION_KEYS:
         raise ConstructError(f"Unsupported property. Choose {' or '.join(POSITION_KEYS)}")
+
+
+# Characters that cannot appear in an image file name built from object/animation
+# names.  Mirrors upstream png-generator.ts:invalidImageNameCharacter().
+# src: construct3-upstream/src/construct3/png-generator.ts:122
+_INVALID_NAME_RE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def _name_key(s: str) -> str:
+    """NFC-normalize then lowercase.  Mirrors upstream names.ts:nameKey().
+    src: construct3-upstream/src/construct3/names.ts:22
+    """
+    return unicodedata.normalize("NFC", s).lower()
+
+
+def _build_image_index(images_dir: Path) -> dict[str, str]:
+    """Index images/ filenames by _name_key for case- and NFC-insensitive lookup.
+    Mirrors upstream animation-rename.ts:indexImageFiles() (key = nameKey(file)).
+    src: construct3-upstream/src/construct3/animation-rename.ts:98
+    """
+    if not images_dir.is_dir():
+        return {}
+    return {_name_key(f.name): f.name for f in images_dir.iterdir() if f.is_file()}
+
+
+def _guard_name(name: str, context: str) -> None:
+    """Reject names that contain path-unsafe characters before any filesystem access.
+    Mirrors upstream png-generator.ts:invalidImageNameCharacter().
+    src: construct3-upstream/src/construct3/png-generator.ts:122
+    """
+    m = _INVALID_NAME_RE.search(name)
+    if m:
+        raise ConstructError(
+            f"Path traversal rejected: invalid character {m.group()!r} in {context}"
+        )
+
+
+def _resolve_frame_image(
+    images_dir: Path,
+    project_root: Path,
+    type_name: str,
+    anim_name: str,
+    frame_index: int,
+    index: dict[str, str],
+) -> str:
+    """Guard traversal, then return 'images/<actual-filename>' via index lookup."""
+    # character guard fires before any file I/O
+    _guard_name(type_name, f"type name {type_name!r}")
+    _guard_name(anim_name, f"animation name {anim_name!r}")
+    stem = f"{type_name.lower()}-{anim_name.lower()}-{frame_index:03d}"
+    # belt-and-suspenders containment check using Path.is_relative_to (not string prefix)
+    resolved = (images_dir / f"{stem}.png").resolve()
+    if not resolved.is_relative_to(project_root.resolve()):
+        raise ConstructError(f"Path traversal rejected for type {type_name!r}")
+    ctx = f"type {type_name!r}, animation {anim_name!r}, frame {frame_index}"
+    actual = index.get(_name_key(f"{stem}.png"))
+    if actual is None:
+        raise ConstructError(f"Image not found for {ctx}: images/{stem}.png")
+    return f"images/{actual}"
+
+
+def _resolve_single_image(
+    images_dir: Path,
+    project_root: Path,
+    type_name: str,
+    index: dict[str, str],
+) -> str:
+    """Guard traversal, then return 'images/<actual-filename>' for single-image types."""
+    _guard_name(type_name, f"type name {type_name!r}")
+    name_lower = type_name.lower()
+    resolved = (images_dir / f"{name_lower}.png").resolve()
+    if not resolved.is_relative_to(project_root.resolve()):
+        raise ConstructError(f"Path traversal rejected for type {type_name!r}")
+    actual = index.get(_name_key(f"{name_lower}.png"))
+    if actual is None:
+        raise ConstructError(f"Image not found for type {type_name!r}: images/{name_lower}.png")
+    return f"images/{actual}"
+
+
+def _augment_animations_container(
+    container: dict,
+    images_dir: Path,
+    project_root: Path,
+    type_name: str,
+    index: dict[str, str],
+) -> dict:
+    """Recursively augment {items, subfolders} container with imageFile on every frame.
+    Mirrors upstream animation-rename.ts:everyAnimation() which recurses into subfolders.
+    src: construct3-upstream/src/construct3/animation-rename.ts:357
+    """
+    new_items = []
+    for anim in container.get("items", []):
+        anim_name = anim.get("name", "")
+        new_frames = [
+            {**frame, "imageFile": _resolve_frame_image(
+                images_dir, project_root, type_name, anim_name, i, index
+            )}
+            for i, frame in enumerate(anim.get("frames", []))
+        ]
+        new_items.append({**anim, "frames": new_frames})
+
+    new_subfolders = [
+        _augment_animations_container(folder, images_dir, project_root, type_name, index)
+        for folder in container.get("subfolders", [])
+    ]
+
+    result = dict(container)
+    if "items" in container:
+        result["items"] = new_items
+    if "subfolders" in container:
+        result["subfolders"] = new_subfolders
+    return result
+
+
+def _augment_object_details(result: dict, project_root: Path) -> dict:
+    type_name = result.get("name", "")
+    images_dir = project_root / "images"
+
+    if "animations" in result:
+        index = _build_image_index(images_dir)
+        new_anims = _augment_animations_container(
+            result["animations"], images_dir, project_root, type_name, index
+        )
+        return {**result, "animations": new_anims}
+
+    if "image" in result:
+        index = _build_image_index(images_dir)
+        rel = _resolve_single_image(images_dir, project_root, type_name, index)
+        return {**result, "image": {**result["image"], "imageFile": rel}}
+
+    return result
 
 
 def build_layer_tree(layers: list[dict], depth: int) -> list[dict]:
@@ -276,12 +409,14 @@ class ConstructBridge:
             return await call(client, LAYOUT_TOOL, name=name)
 
     async def get_object_details(self, *, name: str) -> dict:
-        """Return object type details via upstream get_object_details."""
+        """Return object type details via upstream get_object_details, with imageFile on each frame."""
         if not name or len(name) > MAX_LABEL_LENGTH:
             raise ConstructError("Supply an object type name")
-        async with connect(project_file()) as client:
+        project = project_file()
+        async with connect(project) as client:
             await check_schema(client, OBJECT_TOOL, {"name": "string"})
-            return await call(client, OBJECT_TOOL, name=name)
+            result = await call(client, OBJECT_TOOL, name=name)
+        return _augment_object_details(result, project.parent)
 
     async def get_eventsheet_details(self, *, name: str) -> dict:
         """Return full event sheet data via upstream get_eventsheet_details."""

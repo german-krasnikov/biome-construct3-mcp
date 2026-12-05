@@ -343,6 +343,170 @@ def session(profile, project):
     )
 
 
+# ── Batch T3a: image file resolution ──────────────────────────────────────
+
+def _mock_anim_type(type_name: str, anim_name: str, frame_count: int) -> dict:
+    frames = [{"imageSpriteId": 1000 + i, "width": 32, "height": 32} for i in range(frame_count)]
+    return {
+        "name": type_name,
+        "plugin-id": "Sprite",
+        "behaviorTypes": [],
+        "instanceVariables": [],
+        "effectTypes": [],
+        "animations": {"items": [{"name": anim_name, "frames": frames}]},
+    }
+
+
+def _mock_single_image_type(type_name: str, plugin_id: str = "TiledBg") -> dict:
+    return {
+        "name": type_name,
+        "plugin-id": plugin_id,
+        "behaviorTypes": [],
+        "instanceVariables": [],
+        "effectTypes": [],
+        "image": {"imageSpriteId": 9999, "width": 64, "height": 64},
+    }
+
+
+def _make_project_with_anim_images(tmp_path: Path, type_name: str, anim_name: str, frame_count: int) -> Path:
+    images = tmp_path / "images"
+    images.mkdir()
+    for i in range(frame_count):
+        (images / f"{type_name.lower()}-{anim_name.lower()}-{i:03d}.png").write_bytes(b"PNG")
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    return c3proj
+
+
+def test_get_object_details_adds_image_file_to_frames(monkeypatch, tmp_path):
+    """Each frame in an animation must carry imageFile with the relative path."""
+    c3proj = _make_project_with_anim_images(tmp_path, "GridBlock", "default", 3)
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("GridBlock", "default", 3)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_object_details(name="GridBlock"))
+    frames = result["animations"]["items"][0]["frames"]
+    assert frames[0]["imageFile"] == "images/gridblock-default-000.png"
+    assert frames[1]["imageFile"] == "images/gridblock-default-001.png"
+    assert frames[2]["imageFile"] == "images/gridblock-default-002.png"
+
+
+def test_get_object_details_lowercases_names_in_image_path(monkeypatch, tmp_path):
+    """Uppercase type/anim names and spaces must be lowercased in the image path."""
+    c3proj = _make_project_with_anim_images(tmp_path, "bbPlayer", "Idle", 2)
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("bbPlayer", "Idle", 2)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_object_details(name="bbPlayer"))
+    frames = result["animations"]["items"][0]["frames"]
+    assert frames[0]["imageFile"] == "images/bbplayer-idle-000.png"
+    assert frames[1]["imageFile"] == "images/bbplayer-idle-001.png"
+
+
+def test_get_object_details_adds_image_file_to_single_image_plugin(monkeypatch, tmp_path):
+    """Single-image plugins (TiledBg, Spritefont2) must add imageFile to the image object."""
+    images = tmp_path / "images"
+    images.mkdir()
+    (images / "earth_bg.png").write_bytes(b"PNG")
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_single_image_type("earth_bg")})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_object_details(name="earth_bg"))
+    assert result["image"]["imageFile"] == "images/earth_bg.png"
+    assert result["image"]["imageSpriteId"] == 9999  # upstream fields preserved
+
+
+def test_get_object_details_missing_frame_image_raises_construct_error(monkeypatch, tmp_path):
+    """A missing frame image file must raise ConstructError naming type, animation, and frame."""
+    (tmp_path / "images").mkdir()
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("Ghost", "Walk", 1)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    with pytest.raises(ConstructError, match="Ghost"):
+        asyncio.run(ConstructBridge().get_object_details(name="Ghost"))
+
+
+def test_get_object_details_rejects_traversal_in_type_name(monkeypatch, tmp_path):
+    """An upstream type name containing path separators must raise ConstructError before any file I/O."""
+    (tmp_path / "images").mkdir()
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("../../evil", "default", 1)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    with pytest.raises(ConstructError, match="[Tt]raversal"):
+        asyncio.run(ConstructBridge().get_object_details(name="../../evil"))
+
+
+def test_get_object_details_rejects_traversal_in_anim_name(monkeypatch, tmp_path):
+    """An upstream animation name containing path separators must raise ConstructError before any file I/O."""
+    (tmp_path / "images").mkdir()
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("Player", "../../evil", 1)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    with pytest.raises(ConstructError, match="[Tt]raversal"):
+        asyncio.run(ConstructBridge().get_object_details(name="Player"))
+
+
+def test_get_object_details_augments_nested_subfolder_frames(monkeypatch, tmp_path):
+    """Frames in animation subfolders must also receive imageFile (upstream animations container is recursive)."""
+    images = tmp_path / "images"
+    images.mkdir()
+    # top-level anim
+    (images / "hero-idle-000.png").write_bytes(b"PNG")
+    # subfolder anim
+    (images / "hero-walk-000.png").write_bytes(b"PNG")
+    (images / "hero-walk-001.png").write_bytes(b"PNG")
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    mock_data = {
+        "name": "Hero",
+        "plugin-id": "Sprite",
+        "behaviorTypes": [], "instanceVariables": [], "effectTypes": [],
+        "animations": {
+            "items": [{"name": "Idle", "frames": [{"imageSpriteId": 1, "width": 32, "height": 32}]}],
+            "subfolders": [{
+                "name": "Movement",
+                "items": [{"name": "Walk", "frames": [
+                    {"imageSpriteId": 2, "width": 32, "height": 32},
+                    {"imageSpriteId": 3, "width": 32, "height": 32},
+                ]}],
+                "subfolders": [],
+            }],
+        },
+    }
+    _patch_upstream_for(monkeypatch, {"get_object_details": mock_data})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_object_details(name="Hero"))
+    # top-level
+    assert result["animations"]["items"][0]["frames"][0]["imageFile"] == "images/hero-idle-000.png"
+    # subfolder
+    sub_frames = result["animations"]["subfolders"][0]["items"][0]["frames"]
+    assert sub_frames[0]["imageFile"] == "images/hero-walk-000.png"
+    assert sub_frames[1]["imageFile"] == "images/hero-walk-001.png"
+
+
+def test_get_object_details_returns_actual_filename_for_mixed_case_file(monkeypatch, tmp_path):
+    """imageFile must contain the actual on-disk filename (index lookup), not the computed lowercase name.
+
+    Mirrors upstream animation-rename.ts:indexImageFiles() + names.ts:nameKey()
+    which uses NFC-normalize().toLowerCase() so a file stored with different
+    case or NFD form is found and its real name is returned.
+    """
+    images = tmp_path / "images"
+    images.mkdir()
+    # File on disk has mixed case (as written by an older version of the tools)
+    (images / "GridBlock-default-000.png").write_bytes(b"PNG")
+    c3proj = tmp_path / "project.c3proj"
+    c3proj.write_text("{}")
+    _patch_upstream_for(monkeypatch, {"get_object_details": _mock_anim_type("GridBlock", "default", 1)})
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: c3proj)
+    result = asyncio.run(ConstructBridge().get_object_details(name="GridBlock"))
+    frames = result["animations"]["items"][0]["frames"]
+    # Must return the ACTUAL on-disk name, not the computed lowercase "gridblock-default-000.png"
+    assert frames[0]["imageFile"] == "images/GridBlock-default-000.png"
+
+
 @pytest.mark.live
 def test_editor_archive_declares_executable_main(tmp_path):
     supplied = os.environ.get("BIOME_CONSTRUCT3_TEST_ARCHIVE")
