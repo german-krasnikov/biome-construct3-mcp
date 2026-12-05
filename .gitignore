@@ -1,0 +1,73 @@
+# Local plans, agents and MCP client settings
+Plans/
+.agents/
+.claude/
+.codex/
+.mcp.json
+CLAUDE.md
+PLAN.md
+.nda-terms
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS files
+.DS_Store
+.AppleDouble
+.LSOverride
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Dependencies, builds, and test output
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.nox/
+reports/
+*.log
+node_modules/
+*.tsbuildinfo
+
+# JVM build tools and local libGDX bridge sessions
+.gradle/
+.kotlin/
+*.class
+*.iml
+hs_err_pid*
+temp/biome-mcp/
+.biome/
+local/
+
+# Local plans and agent settings
+.agent/
+.cursor/
+.windsurf/
+.gemini/
+.opencode/
+.cline/
+.roo/
+AGENTS.md
+GEMINI.md
+**/.vscode/mcp.json
+.cursorrules
+.windsurfrules
+/test-project/

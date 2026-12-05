@@ -1,0 +1,32 @@
+[project]
+name = "biome-construct3-mcp"
+version = "0.1.0"
+description = "Biome MCP adapter for Construct 3 folder projects"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+  "biome-editor-core @ git+https://github.com/german-krasnikov/biome-game-engine-core-mcp.git@9dd7126e20d796fce2d27c1690e9feba583bff5b",
+]
+
+[project.scripts]
+construct3-mcp = "construct3_mcp.cli:main"
+c3biome = "construct3_mcp.cli:main"
+construct3-biome-demo = "construct3_mcp.demo:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/construct3_mcp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["live: requires the pinned upstream server"]

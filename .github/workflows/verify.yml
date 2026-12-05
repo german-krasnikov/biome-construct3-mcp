@@ -1,0 +1,77 @@
+name: Verify Construct 3 MCP
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Python and real upstream stdio (Linux, no PWA)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.12.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.1.0"
+      - name: Verify the DSL content lock and dependency pin
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import tomllib
+          from pathlib import Path
+
+          locked = json.loads(Path("dsl/content-lock.json").read_text())
+          assert locked["schema"] == 1
+          for name, digest in {**locked["sources"], **locked["targets"]}.items():
+              actual = hashlib.sha256(Path(name).read_bytes()).hexdigest()
+              assert digest == f"sha256:{actual}", f"Stale DSL source or output: {name}"
+          packages = tomllib.loads(Path("server/uv.lock").read_text())["package"]
+          core, = (item for item in packages if item["name"] == "biome-editor-core")
+          pin = core["source"]["git"].split("#")[-1]
+          constructs, = (line for line in Path("dsl/biome.project").read_text().splitlines()
+                         if line.startswith("CONSTRUCTS EXT "))
+          assert constructs.split()[-1] == pin, "DSL and Python must use the same core pin"
+      - name: Install the pinned Construct 3 upstream
+        shell: bash
+        run: |
+          revision="$(python - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+
+          tree = ast.parse(Path("server/src/construct3_mcp/generated/policy.py").read_text())
+          pin, = (ast.literal_eval(node.value) for node in tree.body
+                  if isinstance(node, ast.Assign)
+                  and any(isinstance(target, ast.Name) and target.id == "UPSTREAM_REVISION"
+                          for target in node.targets))
+          assert re.fullmatch(r"[a-f0-9]{40}", pin)
+          print(pin)
+          PY
+          )"
+          export BIOME_CONSTRUCT3_UPSTREAM="$RUNNER_TEMP/construct3-upstream"
+          echo "BIOME_CONSTRUCT3_UPSTREAM=$BIOME_CONSTRUCT3_UPSTREAM" >> "$GITHUB_ENV"
+          git init "$BIOME_CONSTRUCT3_UPSTREAM"
+          git -C "$BIOME_CONSTRUCT3_UPSTREAM" fetch --depth 1 https://github.com/liauw-media/construct3-mcp.git "$revision"
+          git -C "$BIOME_CONSTRUCT3_UPSTREAM" checkout --detach FETCH_HEAD
+          npm --prefix "$BIOME_CONSTRUCT3_UPSTREAM" ci
+      - name: Lint and test with locked Python dependencies
+        run: |
+          uv run --project server --locked ruff check dsl server/src server/tests
+          uv run --project server --locked pytest -c server/pyproject.toml -q server/tests
+      - name: Report coverage
+        run: |
+          echo 'Real Construct 3 upstream and both Biome stdio profiles tested. Official PWA preview is a separate manual acceptance step.' >> "$GITHUB_STEP_SUMMARY"

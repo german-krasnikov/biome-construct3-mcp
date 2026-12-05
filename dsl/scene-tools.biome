@@ -1,0 +1,29 @@
+SURFACE tools
+
+
+TOOL find_nodes SCENE RO "Find placed instances by object type or instance tag in one Construct 3 layout."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC find
+  ARG layout str "Exact layout name"
+  ARG pattern str DEFAULT "*" "Case-insensitive object type or individual tag glob"
+  ARG limit int DEFAULT 20 "Maximum matching rows to return"
+END
+
+TOOL get_node_property PROPERTIES RO "Read one world coordinate of a placed Construct 3 instance."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC read_property
+  ARG path str "Instance address returned by find_nodes (layout/UID)"
+  ARG prop str "World coordinate name"
+END
+
+TOOL set_node_property PROPERTIES RW_IDEM "Write one world coordinate to a folder project if it still has the expected value."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC write_property
+  ARG path str "Instance address returned by find_nodes (layout/UID)"
+  ARG prop str "World coordinate name"
+  ARG value float "New finite coordinate"
+  ARG expected_value float "Finite coordinate from the most recent read"
+END

@@ -1,0 +1,189 @@
+"""Bind canonical scene tools to Construct's folder layout model."""
+
+import asyncio
+import math
+import os
+from collections.abc import Iterator
+from contextlib import asynccontextmanager
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+from .generated.policy import MAX_LABEL_LENGTH, MAX_RESULTS
+from .generated.policy import POSITION_FIELDS as POSITION_KEYS
+from .upstream import ConstructError, call, check_schema, connect
+
+LAYOUT_TOOL = "get_layout_details"
+UPDATE_TOOL = "update_instance"
+
+
+def project_file() -> Path:
+    configured = os.environ.get("BIOME_CONSTRUCT3_PROJECT")
+    path = Path(configured).expanduser() if configured else Path.cwd()
+    if path.is_dir():
+        candidates = sorted(path.glob("*.c3proj"))
+        if len(candidates) != 1:
+            raise ConstructError(
+                "Set BIOME_CONSTRUCT3_PROJECT to an exact .c3proj file "
+                "or a folder containing exactly one .c3proj."
+            )
+        path = candidates[0]
+    if path.suffix.casefold() != ".c3proj" or not path.is_file():
+        raise ConstructError(f"Construct folder project file not found: {path}")
+    return path.resolve()
+
+
+@asynccontextmanager
+async def project_write_lock(project: Path):
+    # A directory lock coordinates all Biome writes across server/CLI processes.
+    # It does not coordinate with the editor or users of the upstream directly.
+    try:
+        import fcntl
+    except ImportError as error:
+        raise ConstructError("Construct writes require a macOS/Linux POSIX directory lock") from error
+    fd = os.open(project.parent, os.O_RDONLY)
+    try:
+        try:
+            async with asyncio.timeout(5):
+                while True:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        await asyncio.sleep(0.05)
+        except TimeoutError as error:
+            raise ConstructError("Another Biome process is writing this project") from error
+        yield
+    finally:
+        os.close(fd)
+
+
+def address(path: str) -> tuple[str, int]:
+    layout, separator, uid = path.rpartition("/")
+    if not separator or not layout or len(layout) > MAX_LABEL_LENGTH or len(uid) > 16 or (
+        not uid.isascii() or not uid.isdecimal()
+    ):
+        raise ConstructError("Expected the layout/UID address returned by find_nodes")
+    return layout, int(uid)
+
+
+def instances(layout: dict) -> Iterator[tuple[str | None, dict]]:
+    stack = [iter(layout.get("layers", []))]
+    while stack:
+        layer = next(stack[-1], None)
+        if layer is None:
+            stack.pop()
+            continue
+        for instance in layer.get("instances", []):
+            yield layer.get("name"), instance
+        if children := layer.get("subLayers"):
+            stack.append(iter(children))
+    for instance in layout.get("nonworld-instances", []):
+        yield None, instance
+
+
+def selected(layout: dict, uid: int) -> dict:
+    found = None
+    for _, instance in instances(layout):
+        if type(instance.get("uid")) is int and instance["uid"] == uid:
+            if found is not None:
+                raise ConstructError(f"Duplicate UID {uid} in the selected layout")
+            found = instance
+    if found is None:
+        raise ConstructError(f"No instance with UID {uid} in the selected layout")
+    return found
+
+
+def coordinate(value) -> bool:
+    try:
+        return type(value) in (float, int) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def property_value(layout: dict, uid: int, prop: str):
+    value = (selected(layout, uid).get("world") or {}).get(prop)
+    if not coordinate(value):
+        raise ConstructError(f"Instance UID {uid} has no finite world coordinate {prop!r}")
+    return value
+
+
+def check_property(prop: str) -> None:
+    if prop not in POSITION_KEYS:
+        raise ConstructError(f"Unsupported property. Choose {' or '.join(POSITION_KEYS)}")
+
+
+class ConstructBridge:
+    async def probe_status(self) -> dict:
+        try:
+            project = project_file()
+            async with connect(project) as client:
+                await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+                await check_schema(client, UPDATE_TOOL, {
+                    "layoutName": "string", "uid": "integer",
+                    **dict.fromkeys(POSITION_KEYS, "number"),
+                })
+                layouts = await call(client, "list_layouts")
+            return {"state": "Up", "project": str(project), "layout_count": layouts["count"]}
+        except (ConstructError, OSError) as error:
+            return {"state": "Down", "error": str(error)}
+
+    async def disconnect(self) -> None:
+        """Operations manage their own short-lived stdio connections."""
+
+    async def find(self, *, layout: str, pattern: str, limit: int) -> dict:
+        if not layout or len(layout) > MAX_LABEL_LENGTH or len(pattern) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply a layout and a short type or tag glob")
+        if not 1 <= limit <= MAX_RESULTS:
+            raise ConstructError(f"limit must be between 1 and {MAX_RESULTS}")
+        async with connect(project_file()) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            info = await call(client, LAYOUT_TOOL, name=layout)
+        layout = info["name"]
+        rows = []
+        pattern = pattern.casefold()
+        for layer, instance in instances(info):
+            uid, instance_type = instance.get("uid"), instance.get("type")
+            if type(uid) is not int or uid < 0 or not isinstance(instance_type, str):
+                continue
+            tags = [part.strip() for part in (instance.get("tags") or "").split(",") if part.strip()]
+            if any(fnmatchcase(label.casefold(), pattern) for label in (instance_type, *tags)):
+                if len(rows) == limit:
+                    return {"nodes": rows, "truncated": True}
+                rows.append({
+                    "path": f"{layout}/{uid}", "type": instance_type[:MAX_LABEL_LENGTH],
+                    "layer": layer[:MAX_LABEL_LENGTH] if layer else None,
+                    "tags": ",".join(tags)[:MAX_LABEL_LENGTH],
+                })
+        return {"nodes": rows, "truncated": False}
+
+    async def read_property(self, *, path: str, prop: str) -> dict:
+        layout, uid = address(path)
+        check_property(prop)
+        async with connect(project_file()) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            info = await call(client, LAYOUT_TOOL, name=layout)
+        return {"path": path, "prop": prop, "value": property_value(info, uid, prop)}
+
+    async def write_property(self, *, path: str, prop: str, value: float, expected_value: float) -> dict:
+        layout, uid = address(path)
+        check_property(prop)
+        if not coordinate(value) or not coordinate(expected_value):
+            raise ConstructError("Both coordinates must be finite JSON numbers")
+        project = project_file()
+        async with project_write_lock(project), connect(project) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            info = await call(client, LAYOUT_TOOL, name=layout)
+            previous = property_value(info, uid, prop)
+            if previous != expected_value:
+                raise ConstructError(f"Stale coordinate for {path}: expected {expected_value}, found {previous}")
+            if previous == value:
+                return {"path": path, "prop": prop, "value": previous, "changed": False}
+            await check_schema(client, UPDATE_TOOL, {"layoutName": "string", "uid": "integer", prop: "number"})
+            updated = await call(client, UPDATE_TOOL, layoutName=info["name"], uid=uid, **{prop: value})
+            if updated.get("success") is not True:
+                raise ConstructError("Upstream did not confirm the project write")
+            reread = await call(client, LAYOUT_TOOL, name=layout)
+            actual = property_value(reread, uid, prop)
+            if actual != value:
+                raise ConstructError(f"Upstream write was not visible on readback for {path}")
+        return {"path": path, "prop": prop, "value": actual, "previous": previous, "changed": True}

@@ -1,0 +1,1 @@
+PLAYTEST {title: "Biome Construct 3 Demo" layout: Start sprite: BiomeBlock targetTag: biome_target referenceTag: biome_reference initialX: 150 editedXMin: 166 editedXMax: 365 referenceX: 480 key: Space scoreBefore: 0 scoreAfter: 1 tokenBefore: true tokenAfter: false}
