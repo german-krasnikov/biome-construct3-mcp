@@ -6,13 +6,13 @@
     "dsl/demo.core-data": "sha256:ac55a2207dd4ff5ef9170fa02c9f83378e750567debdd8056db77ecfa122f329",
     "dsl/generate.py": "sha256:7e63c6051a1d52e1f7e166be672a38b13ead52d456d5635dfef511806e7204ca",
     "dsl/project.lock": "sha256:1f44046f27d209cd6624662f931950b57ddb53dc4a180cb533a572122873c012",
-    "dsl/scene-expectations.core-data": "sha256:ddc6777bf777d8dfd25f50b70efdc78a5ab6b2d8c477c60c28225a70add9bd56",
-    "dsl/scene-tools.biome": "sha256:151662142c142284da16f0058f35ed763ff3bddc05044656c0d3b95738df2e8d"
+    "dsl/scene-expectations.core-data": "sha256:2a172298ec0326f8d6a2799174bd45d93af8d38fe2e1ec5c83320d43df1a2178",
+    "dsl/scene-tools.biome": "sha256:80b2ef22718930ba4faf8af8be8fffc03e507945b41224187647814599671fc1"
   },
   "targets": {
-    "docs/tools.md": "sha256:5fc354458561bf5797edb02879d2f287da674723f552d3b765dc04c3c8ce842d",
+    "docs/tools.md": "sha256:4ae2c8af9b95f95da440b814aa64bd75854b4b25e85195b481b70cf198353de1",
     "server/src/construct3_mcp/generated/demo.py": "sha256:68ae05cf43325e1499941ef00386195208406b4bf022c59889ab09b47e823e3f",
     "server/src/construct3_mcp/generated/policy.py": "sha256:b59f8fd01b538cdfac9dc0d0baa81259a69fc0977206ddc3b6d7b7224c5297e6",
-    "server/src/construct3_mcp/generated/tools.py": "sha256:41768fe1bdb3d5c41d7219ae14d922ad1a353ae6790b723217e7009ae4e37ee6"
+    "server/src/construct3_mcp/generated/tools.py": "sha256:6d03f8727d02979c98fc7123c228f25d4cb9ba248f90a4b9224beaf1bcfa6af1"
   }
 }

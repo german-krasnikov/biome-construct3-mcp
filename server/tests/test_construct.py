@@ -5,12 +5,20 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import MagicMock
 from uuid import uuid4
 from zipfile import ZipFile
 
 import pytest
-from construct3_mcp.bridge import address, property_value
+from construct3_mcp.bridge import (
+    ConstructBridge,
+    address,
+    build_layer_tree,
+    property_value,
+    render_text_tree,
+)
 from construct3_mcp.demo import generate, pack
 from construct3_mcp.upstream import ConstructError
 from fastmcp import Client
@@ -40,7 +48,8 @@ def command(*args, cwd):
 def test_cli_offline(tmp_path, monkeypatch):
     monkeypatch.setenv("BIOME_CONSTRUCT3_PROJECT", str(tmp_path / "not-present.c3proj"))
     assert command("list", cwd=tmp_path).stdout.splitlines() == [
-        "find_nodes", "get_node_property", "set_node_property",
+        "find_nodes", "get_node_components", "get_node_property",
+        "get_scene_tree", "set_node_property",
     ]
     assert "expected_value" in command("describe", "set_node_property", cwd=tmp_path).stdout
     assert "construct3-scene" in command("skills", cwd=tmp_path).stdout
@@ -50,6 +59,167 @@ def test_cli_offline(tmp_path, monkeypatch):
     invalid = command("call", "find_nodes", "[]", cwd=tmp_path)
     assert invalid.returncode != 0
     assert "JSON object" in invalid.stderr
+
+
+# ── Batch 1: pure helpers ──────────────────────────────────────────────────
+
+def test_build_layer_tree_flat():
+    layers = [{"name": "BG", "instances": [{"uid": 1, "type": "Sprite", "tags": ""}]}]
+    result = build_layer_tree(layers, depth=3)
+    assert len(result) == 1
+    assert result[0]["name"] == "BG"
+    assert result[0]["instances"][0]["uid"] == 1
+    assert result[0]["sub_layers"] == []
+
+
+def test_build_layer_tree_depth_limit():
+    layers = [{
+        "name": "Root",
+        "instances": [],
+        "subLayers": [{
+            "name": "Child",
+            "instances": [{"uid": 10, "type": "Sprite", "tags": ""}],
+            "subLayers": [{"name": "GrandChild", "instances": [], "subLayers": []}],
+        }],
+    }]
+    result = build_layer_tree(layers, depth=2)
+    assert result[0]["sub_layers"][0]["sub_layers"] == []
+
+
+def test_build_layer_tree_nonworld_excluded():
+    # helper must not crash when given an empty list
+    result = build_layer_tree([], depth=3)
+    assert result == []
+
+
+def test_render_text_tree_indentation():
+    layers = [{
+        "name": "BG",
+        "instances": [
+            {"uid": 1, "type": "Sprite", "tags": ""},
+            {"uid": 2, "type": "Enemy", "tags": ""},
+        ],
+        "sub_layers": [],
+    }]
+    text = render_text_tree("TestLayout", layers)
+    assert text.startswith("Layout: TestLayout\n")
+    assert "  Layer: BG (2 instances)" in text
+    assert "    - Sprite uid=1 []" in text
+
+
+def test_render_text_tree_tags():
+    layers = [{
+        "name": "BG",
+        "instances": [{"uid": 5, "type": "Sprite", "tags": "biome_target"}],
+        "sub_layers": [],
+    }]
+    text = render_text_tree("TestLayout", layers)
+    assert "[biome_target]" in text
+
+
+# ── Batch 2: bridge validation ─────────────────────────────────────────────
+
+def test_get_scene_tree_validates_depth():
+    bridge = ConstructBridge()
+    with pytest.raises(ConstructError, match="depth must be between 1 and 5"):
+        asyncio.run(bridge.get_scene_tree(layout="L", depth=0, format="text"))
+    with pytest.raises(ConstructError, match="depth must be between 1 and 5"):
+        asyncio.run(bridge.get_scene_tree(layout="L", depth=6, format="text"))
+
+
+def test_get_scene_tree_validates_format():
+    bridge = ConstructBridge()
+    with pytest.raises(ConstructError, match="format must be 'text' or 'json'"):
+        asyncio.run(bridge.get_scene_tree(layout="L", depth=3, format="xml"))
+
+
+def test_get_scene_tree_validates_layout():
+    bridge = ConstructBridge()
+    with pytest.raises(ConstructError, match="Supply a layout name"):
+        asyncio.run(bridge.get_scene_tree(layout="", depth=3, format="text"))
+
+
+def test_get_node_components_invalid_path():
+    bridge = ConstructBridge()
+    with pytest.raises(ConstructError, match="layout/UID"):
+        asyncio.run(bridge.get_node_components(path="bad"))
+
+
+# ── Batch 3: integration with mocked upstream ─────────────────────────────
+
+_MOCK_LAYOUT = {
+    "name": "Start",
+    "layers": [{
+        "name": "BG",
+        "instances": [{"uid": 1, "type": "BiomeBlock", "tags": "biome_target", "world": {"x": 150}}],
+        "subLayers": [],
+    }],
+    "nonworld-instances": [],
+}
+
+_MOCK_TYPE = {
+    "name": "BiomeBlock",
+    "plugin-id": "Sprite",
+    "behaviorTypes": [{"behaviorId": "Platform", "name": "Platform", "sid": 1}],
+    "instanceVariables": [{"name": "health", "type": "number", "desc": "", "sid": 2}],
+    "effectTypes": [],
+}
+
+
+def _patch_upstream(monkeypatch, layout_data, type_data=None):
+    @asynccontextmanager
+    async def mock_connect(project):
+        yield MagicMock()
+
+    async def mock_call(client, tool_name, /, **args):
+        return layout_data if tool_name == "get_layout_details" else (type_data or {})
+
+    async def mock_check_schema(client, tool_name, schema):
+        pass
+
+    monkeypatch.setattr("construct3_mcp.bridge.connect", mock_connect)
+    monkeypatch.setattr("construct3_mcp.bridge.call", mock_call)
+    monkeypatch.setattr("construct3_mcp.bridge.check_schema", mock_check_schema)
+    monkeypatch.setattr("construct3_mcp.bridge.project_file", lambda: Path("/fake/project.c3proj"))
+
+
+def test_get_scene_tree_text_format(monkeypatch):
+    _patch_upstream(monkeypatch, _MOCK_LAYOUT)
+    result = asyncio.run(ConstructBridge().get_scene_tree(layout="Start", depth=3, format="text"))
+    assert result["layout"] == "Start"
+    assert "Layer: BG" in result["text"]
+
+
+def test_get_scene_tree_json_format(monkeypatch):
+    _patch_upstream(monkeypatch, _MOCK_LAYOUT)
+    result = asyncio.run(ConstructBridge().get_scene_tree(layout="Start", depth=3, format="json"))
+    assert result["layers"][0]["name"] == "BG"
+    assert result["layers"][0]["instances"][0]["uid"] == 1
+
+
+def test_get_node_components_full(monkeypatch):
+    layout = {
+        "name": "Start",
+        "layers": [{"name": "L", "instances": [{"uid": 42, "type": "Enemy", "tags": ""}], "subLayers": []}],
+        "nonworld-instances": [],
+    }
+    _patch_upstream(monkeypatch, layout, _MOCK_TYPE)
+    result = asyncio.run(ConstructBridge().get_node_components(path="Start/42"))
+    assert result["type"] == "Enemy"
+    assert result["plugin_id"] == "Sprite"
+    assert result["behavior_types"][0]["behavior_id"] == "Platform"
+    assert result["instance_variables"][0]["name"] == "health"
+
+
+def test_get_node_components_missing_type(monkeypatch):
+    layout = {
+        "name": "Start",
+        "layers": [{"name": "L", "instances": [{"uid": 99}], "subLayers": []}],
+        "nonworld-instances": [],
+    }
+    _patch_upstream(monkeypatch, layout)
+    with pytest.raises(ConstructError, match="has no object type"):
+        asyncio.run(ConstructBridge().get_node_components(path="Start/99"))
 
 
 def read_layout_file(project: Path) -> dict:

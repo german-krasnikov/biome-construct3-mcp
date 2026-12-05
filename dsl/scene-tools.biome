@@ -27,3 +27,19 @@ TOOL set_node_property PROPERTIES RW_IDEM "Write one world coordinate to a folde
   ARG value float "New finite coordinate"
   ARG expected_value float "Finite coordinate from the most recent read"
 END
+
+TOOL get_scene_tree SCENE RO "Return the layer/sublayer/instance hierarchy of a Construct 3 layout."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_scene_tree
+  ARG layout str "Exact layout name"
+  ARG depth int DEFAULT 3 "Maximum nesting depth (1-5)"
+  ARG format str DEFAULT "text" "Output format: text or json"
+END
+
+TOOL get_node_components SCENE RO "Return behaviors, instance variables, and effects for a placed instance."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_node_components
+  ARG path str "Instance address returned by find_nodes (layout/UID)"
+END

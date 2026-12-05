@@ -1,3 +1,5 @@
 TOOL {id: find_nodes effect: RO args: [{name: layout type: string} {name: pattern type: string default: "*"} {name: limit type: int default: 20}]}
 TOOL {id: get_node_property effect: RO args: [{name: path type: string} {name: prop type: string}]}
 TOOL {id: set_node_property effect: RW_IDEM args: [{name: path type: string} {name: prop type: string} {name: value type: float} {name: expected_value type: float}]}
+TOOL {id: get_scene_tree effect: RO args: [{name: layout type: string} {name: depth type: int default: 3} {name: format type: string default: "text"}]}
+TOOL {id: get_node_components effect: RO args: [{name: path type: string}]}

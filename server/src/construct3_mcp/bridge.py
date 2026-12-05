@@ -14,6 +14,7 @@ from .upstream import ConstructError, call, check_schema, connect
 
 LAYOUT_TOOL = "get_layout_details"
 UPDATE_TOOL = "update_instance"
+OBJECT_TOOL = "get_object_details"
 
 
 def project_file() -> Path:
@@ -112,6 +113,39 @@ def check_property(prop: str) -> None:
         raise ConstructError(f"Unsupported property. Choose {' or '.join(POSITION_KEYS)}")
 
 
+def build_layer_tree(layers: list[dict], depth: int) -> list[dict]:
+    """Recursively convert upstream layers to a serializable tree, truncating at depth."""
+    result = []
+    for layer in layers:
+        layer_instances = [
+            {"uid": inst["uid"], "type": inst.get("type", ""), "tags": inst.get("tags", "")}
+            for inst in layer.get("instances", [])
+            if isinstance(inst.get("uid"), int)
+        ]
+        sub_layers = build_layer_tree(layer.get("subLayers", []), depth - 1) if depth > 1 else []
+        result.append({"name": layer.get("name", ""), "instances": layer_instances, "sub_layers": sub_layers})
+    return result
+
+
+def _render_layer_node(node: dict, lines: list[str], indent: int, is_sublayer: bool) -> None:
+    prefix = "  " * indent
+    label = "Sublayer" if is_sublayer else "Layer"
+    n = len(node["instances"])
+    lines.append(f"{prefix}{label}: {node['name']} ({n} instances)")
+    for inst in node["instances"]:
+        lines.append(f"{prefix}  - {inst['type']} uid={inst['uid']} [{inst.get('tags', '')}]")
+    for sub in node.get("sub_layers", []):
+        _render_layer_node(sub, lines, indent + 1, is_sublayer=True)
+
+
+def render_text_tree(layout_name: str, layers: list[dict]) -> str:
+    """Produce a human-readable indented string of the layout tree."""
+    lines = [f"Layout: {layout_name}"]
+    for layer in layers:
+        _render_layer_node(layer, lines, indent=1, is_sublayer=False)
+    return "\n".join(lines)
+
+
 class ConstructBridge:
     async def probe_status(self) -> dict:
         try:
@@ -155,6 +189,52 @@ class ConstructBridge:
                     "tags": ",".join(tags)[:MAX_LABEL_LENGTH],
                 })
         return {"nodes": rows, "truncated": False}
+
+    async def get_scene_tree(self, *, layout: str, depth: int, format: str) -> dict:
+        if not layout or len(layout) > MAX_LABEL_LENGTH:
+            raise ConstructError("Supply a layout name")
+        if not 1 <= depth <= 5:
+            raise ConstructError("depth must be between 1 and 5")
+        if format not in ("text", "json"):
+            raise ConstructError("format must be 'text' or 'json'")
+        async with connect(project_file()) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            info = await call(client, LAYOUT_TOOL, name=layout)
+        layers = build_layer_tree(info.get("layers", []), depth)
+        layout_name = info.get("name", layout)
+        if format == "text":
+            return {"layout": layout_name, "text": render_text_tree(layout_name, layers)}
+        return {
+            "layout": layout_name,
+            "layers": layers,
+            "nonworld_instance_count": len(info.get("nonworld-instances", [])),
+        }
+
+    async def get_node_components(self, *, path: str) -> dict:
+        layout_name, uid = address(path)
+        async with connect(project_file()) as client:
+            await check_schema(client, LAYOUT_TOOL, {"name": "string"})
+            info = await call(client, LAYOUT_TOOL, name=layout_name)
+            instance = selected(info, uid)
+            type_name = instance.get("type")
+            if not isinstance(type_name, str):
+                raise ConstructError(f"Instance UID {uid} has no object type")
+            await check_schema(client, OBJECT_TOOL, {"name": "string"})
+            type_info = await call(client, OBJECT_TOOL, name=type_name)
+        return {
+            "path": path,
+            "type": type_name,
+            "plugin_id": type_info.get("plugin-id", ""),
+            "behavior_types": [
+                {"name": bt["name"], "behavior_id": bt["behaviorId"]}
+                for bt in type_info.get("behaviorTypes", [])
+            ],
+            "instance_variables": [
+                {"name": iv["name"], "type": iv["type"], "desc": iv.get("desc", "")}
+                for iv in type_info.get("instanceVariables", [])
+            ],
+            "effect_types": type_info.get("effectTypes", []),
+        }
 
     async def read_property(self, *, path: str, prop: str) -> dict:
         layout, uid = address(path)

@@ -33,7 +33,26 @@ TOOL_SPECS = {'find_nodes': {'category': 'SCENE',
                                 'prop': {'type': 'string', 'required': True},
                                 'value': {'type': 'float', 'required': True},
                                 'expected_value': {'type': 'float',
-                                                   'required': True}}}}
+                                                   'required': True}}},
+ 'get_scene_tree': {'category': 'SCENE',
+                    'summary': 'Return the layer/sublayer/instance hierarchy '
+                               'of a Construct 3 layout.',
+                    'effect': 'RO',
+                    'tags': [],
+                    'args': {'layout': {'type': 'string', 'required': True},
+                             'depth': {'type': 'int',
+                                       'required': False,
+                                       'default': 3},
+                             'format': {'type': 'string',
+                                        'required': False,
+                                        'default': 'text'}}},
+ 'get_node_components': {'category': 'SCENE',
+                         'summary': 'Return behaviors, instance variables, and '
+                                    'effects for a placed instance.',
+                         'effect': 'RO',
+                         'tags': [],
+                         'args': {'path': {'type': 'string',
+                                           'required': True}}}}
 
 
 def register_all(server, bridge, invoke) -> None:
@@ -87,3 +106,35 @@ def register_all(server, bridge, invoke) -> None:
         expected_value: Annotated[StrictFloat, Field(description='Finite coordinate from the most recent read', allow_inf_nan=False)],
     ) -> ToolResult:
         return await invoke(bridge.write_property, path=path, prop=prop, value=value, expected_value=expected_value)
+
+    @server.tool(
+        description='Return the layer/sublayer/instance hierarchy of a Construct 3 layout.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_scene_tree(
+        *,
+        layout: Annotated[StrictStr, Field(description='Exact layout name')],
+        depth: Annotated[StrictInt, Field(description='Maximum nesting depth (1-5)')] = 3,
+        format: Annotated[StrictStr, Field(description='Output format: text or json')] = 'text',
+    ) -> ToolResult:
+        return await invoke(bridge.get_scene_tree, layout=layout, depth=depth, format=format)
+
+    @server.tool(
+        description='Return behaviors, instance variables, and effects for a placed instance.',
+        annotations=ToolAnnotations(
+            readOnlyHint=True,
+            destructiveHint=False,
+            idempotentHint=False,
+            openWorldHint=False,
+        ),
+    )
+    async def get_node_components(
+        *,
+        path: Annotated[StrictStr, Field(description='Instance address returned by find_nodes (layout/UID)')],
+    ) -> ToolResult:
+        return await invoke(bridge.get_node_components, path=path)
