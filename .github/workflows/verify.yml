@@ -74,4 +74,4 @@ jobs:
           uv run --project server --locked pytest -c server/pyproject.toml -q server/tests
       - name: Report coverage
         run: |
-          echo 'Real Construct 3 upstream and both Biome stdio profiles tested. Official PWA preview is a separate manual acceptance step.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Real Construct 3 upstream and both Biome stdio profiles tested. Run node tests/live/preview.mjs on macOS for the official PWA playtest.' >> "$GITHUB_STEP_SUMMARY"
