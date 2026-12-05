@@ -184,19 +184,32 @@ async function main() {
                 throw new Error(`${error.message}: ${JSON.stringify(state)}`);
             }
             console.log(`Editor opened ${file.split("/").at(-1)}`);
-            const point = await until("Preview layout toolbar control", () => evaluate(editor, `
+            const previewControl = () => evaluate(editor, `
                 (() => {
                     const el = document.querySelector('[aria-label="Preview layout"]');
-                    if (!el || !el.offsetWidth) return null;
+                    if (!el || !el.offsetWidth || el.closest("[disable], [disabled]")) return null;
                     const rect = el.getBoundingClientRect();
-                    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+                    const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+                    return el.contains(document.elementFromPoint(point.x, point.y)) ? point : null;
                 })()
-            `));
+            `);
             const prior = new Set((await targets()).map(t => t.id));
-            await editor("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
-            await editor("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 });
-            const info = await until("a new editor-created local preview", async () =>
-                (await targets()).find(t => t.url === previewUrl && t.title === s.title && !prior.has(t.id)));
+            let requested = 0;
+            let lastClick = 0;
+            const info = await until("a new editor-created local preview", async () => {
+                const fresh = (await targets()).filter(t => !prior.has(t.id));
+                const preview = fresh.find(t => t.url === previewUrl && t.title === s.title);
+                if (preview || fresh.some(t => t.url === previewUrl)) return preview;
+                if (requested === 3 || Date.now() - lastClick < 2000) return null;
+                const point = await previewControl();
+                if (!point) return null;
+                await editor("Page.bringToFront");
+                await editor("Input.dispatchMouseEvent", { ...point, type: "mousePressed", button: "left", buttons: 1, clickCount: 1 });
+                await editor("Input.dispatchMouseEvent", { ...point, type: "mouseReleased", button: "left", buttons: 0, clickCount: 1 });
+                requested++;
+                lastClick = Date.now();
+                return null;
+            });
             const view = await attach(info);
             const state = () => evaluate(view,
                 'document.querySelector("canvas")?.width > 0 && globalThis.__biomeConstructDemo?.()');
