@@ -16,7 +16,7 @@ from .generated.policy import POSITION_FIELDS as POSITION_KEYS
 from .upstream import ConstructError, call, check_schema, connect
 
 _ASSET_DIRS = ("fonts", "sounds", "music")
-_ASSET_EXTS = {".ttf", ".otf", ".woff", ".woff2", ".ogg", ".mp3", ".wav", ".flac"}
+_ASSET_EXTS = {".ttf", ".otf", ".woff", ".woff2", ".ogg", ".mp3", ".wav", ".flac", ".webm"}
 
 
 def _list_project_files(project_dir: Path) -> dict[str, list[str]]:
