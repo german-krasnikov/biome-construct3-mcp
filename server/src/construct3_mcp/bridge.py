@@ -420,6 +420,16 @@ class ConstructBridge:
         if saved_with_release is not None:
             result = {**result, "savedWithRelease": saved_with_release}
         result = {**result, "files": _list_project_files(project.parent)}
+        # Augment lists with family names (read from families/ directory).
+        families_dir = project.parent / "families"
+        if families_dir.is_dir():
+            family_names = sorted(
+                p.stem for p in families_dir.iterdir()
+                if p.suffix == ".json" and p.is_file()
+            )
+            lists = result.get("lists", {})
+            if isinstance(lists, dict):
+                result = {**result, "lists": {**lists, "families": family_names}}
         return result
 
     async def get_layout_details(self, *, name: str) -> dict:
