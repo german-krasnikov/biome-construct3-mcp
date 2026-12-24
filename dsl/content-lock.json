@@ -2,7 +2,7 @@
   "schema": 1,
   "sources": {
     "dsl/adapter.core-data": "sha256:3a17f07e8437c62b1cbe2504c2992c691fe10022498635edd2c32f06a1ac2234",
-    "dsl/biome.project": "sha256:1256cf6bf4dad4086b5789a9ab5ce7b0360c5fbc9aa7584a668fcadf61062cdb",
+    "dsl/biome.project": "sha256:a50c316cb0c972080442a3663fb5ef192de7deb179e7b977ef23d57853e3e883",
     "dsl/demo.core-data": "sha256:ac55a2207dd4ff5ef9170fa02c9f83378e750567debdd8056db77ecfa122f329",
     "dsl/generate.py": "sha256:7e63c6051a1d52e1f7e166be672a38b13ead52d456d5635dfef511806e7204ca",
     "dsl/project.lock": "sha256:1f44046f27d209cd6624662f931950b57ddb53dc4a180cb533a572122873c012",

@@ -78,7 +78,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "biome-editor-core", git = "https://github.com/german-krasnikov/biome-game-engine-core-mcp.git?rev=9dd7126e20d796fce2d27c1690e9feba583bff5b" }]
+requires-dist = [{ name = "biome-editor-core", git = "https://github.com/german-krasnikov/biome-game-engine-core-mcp.git?rev=6eab1c7a990869b893f3fce4d1068e599fd7e24e" }]
 
 [package.metadata.requires-dev]
 dev = [
@@ -90,7 +90,7 @@ dev = [
 [[package]]
 name = "biome-editor-core"
 version = "0.1.0"
-source = { git = "https://github.com/german-krasnikov/biome-game-engine-core-mcp.git?rev=9dd7126e20d796fce2d27c1690e9feba583bff5b#9dd7126e20d796fce2d27c1690e9feba583bff5b" }
+source = { git = "https://github.com/german-krasnikov/biome-game-engine-core-mcp.git?rev=6eab1c7a990869b893f3fce4d1068e599fd7e24e#6eab1c7a990869b893f3fce4d1068e599fd7e24e" }
 dependencies = [
     { name = "biome-mcp" },
 ]

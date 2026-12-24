@@ -6,7 +6,7 @@ requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-  "biome-editor-core @ git+https://github.com/german-krasnikov/biome-game-engine-core-mcp.git@9dd7126e20d796fce2d27c1690e9feba583bff5b",
+  "biome-editor-core @ git+https://github.com/german-krasnikov/biome-game-engine-core-mcp.git@6eab1c7a990869b893f3fce4d1068e599fd7e24e",
 ]
 
 [project.scripts]

@@ -1,4 +1,4 @@
-TOOLCHAIN 3f74e7c491fd988029e712ba03f0ee6e3186adbe
-CONSTRUCTS EXT ../../biome-game-engine-core-mcp/dsl/constructs AT 9dd7126e20d796fce2d27c1690e9feba583bff5b
+TOOLCHAIN 771cd77bfc9307f3ec711dc92b0046162b370a6d
+CONSTRUCTS EXT ../../biome-game-engine-core-mcp/dsl/constructs AT 6eab1c7a990869b893f3fce4d1068e599fd7e24e
 
 GENERATE catalog script --exec python3 {dir}/generate.py --native
