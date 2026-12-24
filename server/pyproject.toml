@@ -18,7 +18,11 @@ construct3-biome-demo = "construct3_mcp.demo:main"
 allow-direct-references = true
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.8",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]

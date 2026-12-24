@@ -62,7 +62,7 @@ Place the pinned checkouts of `biome-dsl` and `biome-game-engine-core-mcp` next 
 ```sh
 python3 dsl/generate.py --check
 uv run --project server --locked ruff check dsl server/src server/tests
-uv run --project server --locked pytest -c server/pyproject.toml -q server/tests
+uv run --project server --locked pytest -c server/pyproject.toml -q server/tests -n 3 --dist load
 ```
 
 On Linux, build the upstream as above and run the same locked lint and pytest commands as CI. The live tests generate isolated demos, exercise both Biome profiles over stdio against that upstream, and compare independent file and archive reads before and after the edit. CI checks the committed DSL input/output digests. Actual compiler regeneration still requires the pinned sibling checkouts. CI does not launch the PWA. Use the [opt-in macOS preview runner](tests/live/README.md) to verify the real editor. Run `pytest -m "not live"` if the upstream is not installed.
