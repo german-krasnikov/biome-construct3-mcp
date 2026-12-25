@@ -36,7 +36,7 @@ A pinned third-party [Construct 3 MCP server](https://github.com/liauw-media/con
 | Allowed public tool names | `dsl/public-names.core-data` in [biome-game-engine-core-mcp](https://github.com/german-krasnikov/biome-game-engine-core-mcp) (`construct3: true` on an `OP`) | generated there into `src/biome_editor/public_names.json`; `dsl/generate.py:main` compares against it |
 | Writable fields, row maximum, label length, upstream revision | `dsl/adapter.core-data` | `generated/policy.py`; CI reads the upstream revision from that file |
 | Demo objects and positions | `dsl/demo.core-data` | `generated/demo.py`; repeated by hand in `test_construct.py`, `demo-runtime.js`, `preview.core-data` |
-| Core package pin `371d5bb013c095566dba9871ca6539e4b2fa3f72` | `server/pyproject.toml` and `dsl/biome.project` | `server/uv.lock`; CI requires the two to match |
+| Core package pin `46ab6e3a66010e4f02a744a10ffd4ab8a9766300` | `server/pyproject.toml` and `dsl/biome.project` | `server/uv.lock`; CI requires the two to match |
 | Compiler pin | `TOOLCHAIN` line of `dsl/biome.project` | checked by the core's generator |
 | `biome-mcp` pin (CLI and compact profile) | `pyproject.toml` of the core | `server/uv.lock` |
 | Command names, Python floor, package version | `server/pyproject.toml` | |
