@@ -1,70 +1,250 @@
 # Biome MCP for Construct 3
 
-Find placed instances and edit their X or Y coordinate in a local Construct 3 folder project. The Python adapter uses the shared Biome MCP profiles and calls the pinned Construct 3 upstream privately over stdio. It does not open or edit an existing editor session.
+**Let your AI agent move Construct 3 instances. Moves from outdated coordinates are refused.**
 
-## Install
+Construct 3 MCP server and CLI for folder projects (`.c3proj`) · Claude Code and other local MCP clients · macOS and Linux · runs on your machine · free, MIT license
 
-Prerequisites are Python 3.11+, uv, Git, and Node.js. The write lock is supported on macOS and Linux. Install the CLI and build the pinned upstream.
+It finds placed instances in a layout and changes one X or Y at a time. It edits the project files, so close the project in Construct 3 first.
+
+[![A Construct 3 layout above its file. A blue block was moved from x 150 to x 269, and one line of layouts/Start.json changed. A dashed outline marks 150, where the AI still expects it. A write that expects 150 is refused. A second, identical block stays at 480.](docs/assets/film.svg)](docs/recorded-run.md)
+
+Illustration of commands recorded in a terminal. No AI client took part in the recording. [See the commands and replies](docs/recorded-run.md).
+
+[Quick start](#quick-start) · [Connect your AI client](#connect-your-ai-client) · [Tools](docs/tools.md)
+
+## Quick Start
+
+You need macOS or Linux, [uv](https://docs.astral.sh/uv/getting-started/installation/), Git, and Node.js with npm (CI uses Node.js 24). Step 2 adds a second open-source server that writes the files. You do not need Construct 3 yet.
+
+**1. Install Biome.**
 
 ```sh
-uv tool install --editable ./server
+uv tool install "git+https://github.com/german-krasnikov/biome-construct3-mcp.git#subdirectory=server"
+```
+
+If uv warns that its folder is not on your `PATH`, run `uv tool update-shell` and open a new terminal.
+
+**2. Get the file writer.** Biome checks each move. [Liauw Media's Construct 3 MCP server](https://github.com/liauw-media/construct3-mcp) writes it, at one pinned version.
+
+```sh
 upstream="$HOME/.local/share/biome-mcp/construct3-upstream"
-mkdir -p "$(dirname "$upstream")"
 git clone https://github.com/liauw-media/construct3-mcp.git "$upstream"
 git -C "$upstream" checkout 1eb4973e0d032fba794c719b1e3971cf71e188a3
 npm --prefix "$upstream" ci
 ```
 
-The demo generator starts from Liauw Media’s MIT-licensed Construct 3 fixture. The seed and its assets are copied only into the local demo. Keep the [upstream MIT notice](https://github.com/liauw-media/construct3-mcp/blob/1eb4973e0d032fba794c719b1e3971cf71e188a3/LICENSE) with any redistributed copy of that material.
+Git mentions a detached HEAD, and npm reports known vulnerabilities in that server's packages. Neither stops the setup. If `npm ci` ends with an error, run that line again before you go on.
 
-Set `BIOME_CONSTRUCT3_UPSTREAM` if the checkout lives elsewhere. `construct3-mcp` and `c3biome` are equivalent. `list`, `describe`, and `skills` work before the upstream or editor is available.
-
-## Local demo
-
-The generator creates an editable folder with two identical blue blocks, a gold token, and a score. The project is local and `test-project/` is ignored. Use a new folder for the demo and edit a disposable copy.
+**3. Create a demo project** in a new folder.
 
 ```sh
-construct3-biome-demo create "$PWD/test-project"
-construct3-biome-demo pack "$PWD/test-project" /tmp/biome-baseline.c3p
-cp -R "$PWD/test-project" /tmp/biome-working-copy
-export BIOME_CONSTRUCT3_PROJECT=/tmp/biome-working-copy/project.c3proj
-c3biome doctor
-c3biome list
-c3biome describe set_node_property
-c3biome call find_nodes '{"layout":"Start","pattern":"BiomeBlock"}' --json
-c3biome call get_node_property '{"path":"Start/1","prop":"x"}' --json
-c3biome call set_node_property '{"path":"Start/1","prop":"x","value":269,"expected_value":150}' --json
-construct3-biome-demo pack /tmp/biome-working-copy /tmp/biome-edited.c3p
+construct3-biome-demo create c3-demo
+export BIOME_CONSTRUCT3_PROJECT="$PWD/c3-demo"
 ```
 
-Use the address and coordinate returned by the reads when editing a different project. `find_nodes` matches a case-insensitive glob against object type or an individual tag, including instances in sub-layers. It returns up to 50 rows. A write requires the observed coordinate. The adapter rejects stale values and serializes Biome clients working on the same folder. It cannot lock a Construct editor or another process that writes to the files directly. Keep the working copy closed in the editor while editing it.
+The first command prints the path to `project.c3proj`. This page leaves out the start-up and log lines around each reply.
 
-Open `/tmp/biome-edited.c3p` in the [official Construct 3 editor](https://editor.construct.net/) and run Preview. The archive is an editor project, not a game export. Click the preview to focus it, then press Space twice. The score should turn to 1 after the first press and stay there. For an independent runtime check, run this in the preview's developer console after the first render, and then again after the input.
+**4. Find the two blocks, then move the left one.** They look the same, but each has its own address.
 
-```js
+```sh
+c3biome call find_nodes '{"layout":"Start","pattern":"BiomeBlock"}'
+```
+
+```text
+nodes: path	type	layer	tags
+Start/1	BiomeBlock	Layer 0	biome_target
+Start/2	BiomeBlock	Layer 0	biome_reference
+truncated: false
+```
+
+`Start/1` is the left block, at x 150. `expected_value` names that starting point:
+
+```sh
+c3biome call set_node_property '{
+  "path": "Start/1", "prop": "x",
+  "value": 269, "expected_value": 150
+}'
+```
+
+```text
+path: Start/1
+prop: x
+value: 269
+previous: 150
+changed: true
+```
+
+**If step 4 fails**, run `c3biome doctor`. It prints `Up` or the reason. If an earlier step fails, fix its error first.
+
+**5. See what changed.**
+
+```sh
+diff c3-demo/layouts/Start.json.bak c3-demo/layouts/Start.json | tr -d '\t'
+```
+
+```text
+26c26
+< "x": 150,
+---
+> "x": 269,
+```
+
+One line of the demo's layout file changed. `tr` only removes the indentation. To start again, go back to step 3 and use a new folder name.
+
+<details>
+<summary>Open the demo in Construct 3</summary>
+
+```sh
+construct3-biome-demo pack c3-demo c3-demo.c3p
+```
+
+Open `c3-demo.c3p` in the [Construct 3 editor](https://editor.construct.net/) and choose Preview. The file is an editor project, not a game export. This step is manual, and this repository has no recorded run of it.
+
+</details>
+
+<details>
+<summary>Other commands and paths</summary>
+
+- `c3biome list`, `c3biome describe set_node_property` and `c3biome skills` work before step 2.
+- `c3biome` and `construct3-mcp` are the same program. Add `--json` to a call for JSON output.
+- `BIOME_CONSTRUCT3_PROJECT` takes a `.c3proj` file or the folder that holds it.
+- Set `BIOME_CONSTRUCT3_UPSTREAM` if the server from step 2 is in another folder.
+
+</details>
+
+### Connect Your AI Client
+
+For Claude Code, run this in the terminal from step 3:
+
+```sh
+claude mcp add construct3 \
+  -e BIOME_CONSTRUCT3_PROJECT="$BIOME_CONSTRUCT3_PROJECT" \
+  -- construct3-mcp serve --profile full
+```
+
+The entry belongs to the current folder, so start Claude Code there. Then ask a question that changes nothing:
+
+```text
+Where is each BiomeBlock in Start?
+```
+
+Check the answer. After step 4, the file has `Start/1` at x 269 and `Start/2` at x 480.
+
+**For your own project**, close it in Construct 3 and go to its folder. A `.c3p` file is not accepted, so save it as a project folder first. Then run this, followed by the `claude mcp add` command above:
+
+```sh
+export BIOME_CONSTRUCT3_PROJECT="$PWD"
+```
+
+<details>
+<summary>Other clients</summary>
+
+Clients that start stdio servers from an `mcpServers` block can use this JSON. Cursor and desktop apps were not tested.
+
+```json
 {
-  const s = globalThis.__biomeConstructDemo();
-  console.assert(s.layout === "Start" && s.target.x === 269 && s.reference.x === 480, s);
-  console.log(s);
+  "mcpServers": {
+    "construct3": {
+      "command": "construct3-mcp",
+      "args": ["serve", "--profile", "full"],
+      "env": { "BIOME_CONSTRUCT3_PROJECT": "/absolute/path/to/project" }
+    }
+  }
 }
 ```
 
-The baseline project should fail the coordinate assertion because its target is still at 150. Confirm `score: 0, tokenPresent: true` before input and `score: 1, tokenPresent: false` after input. Opening an archive and running preview are manual in this adapter. No play, export, or browser-control tool is exposed by Biome.
-
-## MCP connection
-
-Configure a stdio client with `construct3-mcp serve --profile compact` and set `BIOME_CONSTRUCT3_PROJECT` in its environment. In compact mode discover and invoke scene commands through the shared dispatcher. Use `--profile full` to call all three scene tools directly. See the [generated tool catalog](docs/tools.md).
-
-## Develop and verify
-
-Place the pinned checkouts of `biome-dsl` and `biome-game-engine-core-mcp` next to this repository. Their revisions are recorded in [the compiler manifest](dsl/biome.project). Runtime installation needs neither checkout.
+Codex accepted the entry below, but no call was made from it:
 
 ```sh
-python3 dsl/generate.py --check
-uv run --project server --locked ruff check dsl server/src server/tests
-uv run --project server --locked pytest -c server/pyproject.toml -q server/tests
+codex mcp add construct3 --env BIOME_CONSTRUCT3_PROJECT=/absolute/path/to/project -- construct3-mcp serve --profile compact
 ```
 
-On Linux, build the upstream as above and run the same locked lint and pytest commands as CI. The live tests generate isolated demos, exercise both Biome profiles over stdio against that upstream, and compare independent file and archive reads before and after the edit. CI checks the committed DSL input/output digests. Actual compiler regeneration still requires the pinned sibling checkouts. CI does not launch the PWA. Use the [opt-in macOS preview runner](tests/live/README.md) to verify the real editor. Run `pytest -m "not live"` if the upstream is not installed.
+`full` lists the three scene tools. `compact`, the default, lists four general tools that find and run them.
 
-The `TOOL` surface owns names, argument signatures, routing and effects. The compiler and shared forward printer derive Python registration and CLI metadata. Independent examples check the catalog shape. DATA owns adapter limits and demo placements. Native code handles the Construct port, file locking, layout traversal, and browser/runtime bindings. These mechanisms have one consumer and stay native.
+If the tools appear but every call asks you to install Node.js, the client cannot find `node` on its `PATH`.
+
+</details>
+
+## What You Can Ask For
+
+Your AI has three [tools](docs/tools.md): find, read and move.
+
+- **Find the right one of many.** "Which BiomeBlock instances are in the Start layout?" It searches one layout by object type or [tag](#limits-and-safety), sub-layers included. Layout names are the file names in `layouts/`. You get 20 rows by default, 50 at most.
+- **Read a position.** "What are the X and Y of Start/2?"
+- **Move one instance.** "Move the right-hand BiomeBlock in Start to x 500." The reply gives the old and the new value.
+
+## An Outdated Write Is Refused
+
+Your AI works from the last position it read, and you may have moved the block since. So every move names the coordinate it starts from.
+
+The left block now stands at 269. Send a move that still expects 150:
+
+```sh
+c3biome call set_node_property '{
+  "path": "Start/1", "prop": "x",
+  "value": 375, "expected_value": 150
+}'
+```
+
+```text
+Stale coordinate for Start/1: expected 150.0, found 269
+```
+
+The file has 269, not 150, so nothing was written. The [recorded run](docs/recorded-run.md#4-send-a-move-that-still-expects-150) shows the same checksum before and after.
+
+Biome compares with the file, so it does not matter who saved the newer value: you, Git or another agent. A new move has to expect the value in the file, so check the block before you retry.
+
+Liauw Media's server can move instances on its own. This check is what Biome adds.
+
+**This check cannot stop an open Construct 3 editor from saving over the file later.** Close the project there while Biome writes.
+
+## How It Works
+
+![Your AI asks Biome to move a block to x 269. Biome compares the expected 150 with the 150 in the project file, writes 269, reads it back and answers. If the values differ, the write is refused.](docs/assets/how-it-works.svg)
+
+1. Your AI client, or you in a terminal, names one instance, the new coordinate and the coordinate it last read.
+2. Biome locks the folder against other Biome writers, reads the layout file and compares. No match, no write.
+3. On a match, the open-source [Construct 3 MCP server by Liauw Media](https://github.com/liauw-media/construct3-mcp) writes the file. Biome starts it on your machine.
+4. Biome reads the file again and returns the old and the new value. You reopen the project in Construct 3 to see it.
+
+## Limits and Safety
+
+- **Scope.** Biome changes X or Y of a placed instance, one value per call. It does not create objects, edit events, preview or export. Early version 0.1.0, installed from source.
+- **Other writers.** The lock makes Biome processes take turns. It does not stop the editor or other programs.
+- **Going back.** Write the `previous` value from the reply. `<layout>.json.bak` holds only the state before the last write, so keep the project in version control.
+- **Tags.** They are split at commas only. For an instance tagged `enemy boss`, search for `*boss*`, not `boss`.
+- **Systems.** Writes need macOS or Linux. On Windows they stop with a message, and reads are untested.
+- **Access and cost.** Biome works with your permissions. Your AI client may send project data to its provider, which may charge you.
+
+## When to Use Something Else
+
+Checked December 25, 2026.
+
+- **[Construct 3 MCP by Liauw Media](https://github.com/liauw-media/construct3-mcp)**, for events, objects, animations or a running game. It has 83 tools at the version pinned here, and it also moves instances. It keeps a backup, checks its writes and refuses one if the file changed during the call. Choose Biome to also refuse a move when the coordinate changed since your AI read it.
+- **The Construct 3 editor**, when it is open and you want to move one object. Drag it.
+- **[construct3-chef](https://github.com/GenvidTechnologies/construct3-chef)**, for scripted, repeatable project changes. It has its own project-wide change check.
+
+## Documentation
+
+| Goal | Page |
+|---|---|
+| Look up a tool and its arguments | [Tool catalog](docs/tools.md) |
+| Check the commands behind the picture | [Recorded run](docs/recorded-run.md) |
+
+## Contributing
+
+For a bug, [open an issue](https://github.com/german-krasnikov/biome-construct3-mcp/issues) with the command and its reply. The [maintainer notes](AI/README.md) cover setup and tests. The [live playtest](tests/live/README.md) runs in the real editor on macOS.
+
+## More from Biome
+
+| Repository | What it does |
+|---|---|
+| [biome-html](https://github.com/german-krasnikov/biome-html) | Play browser games, including [Construct 3 games](https://german-krasnikov.github.io/biome-html/construct3/) |
+| [unity-biome-mcp](https://github.com/german-krasnikov/unity-biome-mcp) | Edit and playtest an open Unity project from an AI client, a terminal or a chat in the editor |
+| [biome-godot-mcp](https://github.com/german-krasnikov/biome-godot-mcp) | Inspect and edit an open Godot .NET scene from a terminal |
+| [biome-cocos-mcp](https://github.com/german-krasnikov/biome-cocos-mcp) | Edit Cocos Creator scenes and assets from an MCP client or a terminal |
+| [biome-libgdx-mcp](https://github.com/german-krasnikov/biome-libgdx-mcp) | Inspect and edit a running libGDX desktop game |
+
+## License
+
+[MIT](LICENSE). The demo generator starts from Liauw Media's MIT-licensed Construct 3 fixture and copies it only into your local demo. Keep the [upstream MIT notice](https://github.com/liauw-media/construct3-mcp/blob/1eb4973e0d032fba794c719b1e3971cf71e188a3/LICENSE) with any copy of that material you pass on.
