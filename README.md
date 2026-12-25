@@ -4,7 +4,7 @@
 
 Construct 3 MCP server and CLI for folder projects (`.c3proj`) · Claude Code and other local MCP clients · macOS and Linux · runs on your machine · free, MIT license
 
-It finds placed instances in a layout and changes one X or Y at a time. It edits the project files, so close the project in Construct 3 first.
+It reads layouts, objects and event sheets, finds placed instances and changes one X or Y at a time. It edits the project files, so close the project in Construct 3 first.
 
 [![A Construct 3 layout above its file. A blue block was moved from x 150 to x 269, and one line of layouts/Start.json changed. A dashed outline marks 150, where the AI still expects it. A write that expects 150 is refused. A second, identical block stays at 480.](docs/assets/film.svg)](docs/recorded-run.md)
 
@@ -107,6 +107,7 @@ Open `c3-demo.c3p` in the [Construct 3 editor](https://editor.construct.net/) an
 
 - `c3biome list`, `c3biome describe set_node_property` and `c3biome skills` work before step 2.
 - `c3biome` and `construct3-mcp` are the same program. Add `--json` to a call for JSON output.
+- For the layer tree, run `c3biome call get_scene_tree '{"layout":"Start"}'`. The shortcut `c3biome tree` fails, because it cannot pass a layout name.
 - `BIOME_CONSTRUCT3_PROJECT` takes a `.c3proj` file or the folder that holds it.
 - Set `BIOME_CONSTRUCT3_UPSTREAM` if the server from step 2 is in another folder.
 
@@ -159,7 +160,7 @@ Codex accepted the entry below, but no call was made from it:
 codex mcp add construct3 --env BIOME_CONSTRUCT3_PROJECT=/absolute/path/to/project -- construct3-mcp serve --profile compact
 ```
 
-`full` lists the three scene tools. `compact`, the default, lists four general tools that find and run them.
+`full` lists the ten Construct 3 tools. `compact`, the default, lists four general tools that find and run them.
 
 If the tools appear but every call asks you to install Node.js, the client cannot find `node` on its `PATH`.
 
@@ -167,11 +168,13 @@ If the tools appear but every call asks you to install Node.js, the client canno
 
 ## What You Can Ask For
 
-Your AI has three [tools](docs/tools.md): find, read and move.
+Your AI has ten [tools](docs/tools.md). Nine only read, and one moves an instance.
 
-- **Find the right one of many.** "Which BiomeBlock instances are in the Start layout?" It searches one layout by object type or [tag](#limits-and-safety), sub-layers included. Layout names are the file names in `layouts/`. You get 20 rows by default, 50 at most.
-- **Read a position.** "What are the X and Y of Start/2?"
-- **Move one instance.** "Move the right-hand BiomeBlock in Start to x 500." The reply gives the old and the new value.
+- **Get to know a project.** "Which layouts, event sheets and families does this project have?" [Long lists are cut](#limits-and-safety).
+- **See what is in a layout.** "Show the layers of Start and what is on them." The tree shows three layer levels by default, five at most, and does not say when deeper ones are missing.
+- **Look inside one item.** "Which image file does BiomeBlock use?" It also reads behaviors, instance variables, event sheets and families. [Images must be PNG](#limits-and-safety).
+- **Find the right one of many.** "Which BiomeBlock instances are in the Start layout?" It searches one layout by object type or [tag](#limits-and-safety), sub-layers included. You get 20 rows by default, 50 at most.
+- **Read a position, then move the instance.** "What are the X and Y of Start/2?" "Move the right-hand BiomeBlock in Start to x 500." The reply gives the old and the new value.
 
 ## An Outdated Write Is Refused
 
@@ -196,7 +199,7 @@ Biome compares with the file, so it does not matter who saved the newer value: y
 
 Liauw Media's server can move instances on its own. This check is what Biome adds.
 
-**This check cannot stop an open Construct 3 editor from saving over the file later.** Close the project there while Biome writes.
+**This check cannot stop an open Construct 3 editor or another program from saving over the file later.** Close the project there while Biome writes.
 
 ## How It Works
 
@@ -210,7 +213,9 @@ Liauw Media's server can move instances on its own. This check is what Biome add
 ## Limits and Safety
 
 - **Scope.** Biome changes X or Y of a placed instance, one value per call. It does not create objects, edit events, preview or export. Early version 0.1.0, installed from source.
-- **Other writers.** The lock makes Biome processes take turns. It does not stop the editor or other programs.
+- **Long lists.** The project overview names only the first ten object types, layouts and event sheets. The other names are the file names in `objectTypes/`, `layouts/` and `eventSheets/`, and the tools accept them. Families in subfolders are counted, but not named or read.
+- **Long replies.** In the terminal and with `compact`, text over 16,000 bytes is cut, and the first line says so. Add `--json` in the terminal, or connect with `--profile full`.
+- **JPEG images.** If an object type uses one, reading that type fails, or the reply names an old PNG with the same name.
 - **Going back.** Write the `previous` value from the reply. `<layout>.json.bak` holds only the state before the last write, so keep the project in version control.
 - **Tags.** They are split at commas only. For an instance tagged `enemy boss`, search for `*boss*`, not `boss`.
 - **Systems.** Writes need macOS or Linux. On Windows they stop with a message, and reads are untested.
@@ -220,16 +225,9 @@ Liauw Media's server can move instances on its own. This check is what Biome add
 
 Checked December 25, 2026.
 
-- **[Construct 3 MCP by Liauw Media](https://github.com/liauw-media/construct3-mcp)**, for events, objects, animations or a running game. It has 83 tools at the version pinned here, and it also moves instances. It keeps a backup, checks its writes and refuses one if the file changed during the call. Choose Biome to also refuse a move when the coordinate changed since your AI read it.
+- **[Construct 3 MCP by Liauw Media](https://github.com/liauw-media/construct3-mcp)**, to edit events, objects or animations, or to work with a running game. It has 83 tools at the version pinned here, and it also moves instances. It keeps a backup, checks its writes and refuses one if the file changed during the call. Choose Biome to also refuse a move when the coordinate changed since your AI read it.
 - **The Construct 3 editor**, when it is open and you want to move one object. Drag it.
 - **[construct3-chef](https://github.com/GenvidTechnologies/construct3-chef)**, for scripted, repeatable project changes. It has its own project-wide change check.
-
-## Documentation
-
-| Goal | Page |
-|---|---|
-| Look up a tool and its arguments | [Tool catalog](docs/tools.md) |
-| Check the commands behind the picture | [Recorded run](docs/recorded-run.md) |
 
 ## Contributing
 

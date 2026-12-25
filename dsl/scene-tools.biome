@@ -27,3 +27,53 @@ TOOL set_node_property PROPERTIES RW_IDEM "Write one world coordinate to a folde
   ARG value float "New finite coordinate"
   ARG expected_value float "Finite coordinate from the most recent read"
 END
+
+TOOL get_scene_tree SCENE RO "Return the layer/sublayer/instance hierarchy of a Construct 3 layout."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_scene_tree
+  ARG layout str "Exact layout name"
+  ARG depth int DEFAULT 3 "Maximum nesting depth (1-5)"
+  ARG format str DEFAULT "text" "Output format: text or json"
+END
+
+TOOL get_node_components SCENE RO "Return the behaviors, instance variables and effects that the object type of a placed instance declares. What a family adds is not included."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_node_components
+  ARG path str "Instance address returned by find_nodes (layout/UID)"
+END
+
+TOOL get_project SCENE RO "Return project metadata: viewport dimensions, firstLayout name, C3 release, addon counts, family names, and the first 10 object type, layout and event sheet names."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_project_summary
+END
+
+TOOL get_layout SCENE RO "Return a layout file: size, layers and all placed instances with position, size, angle, initial animation and frame, and instance variable values."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_layout_details
+  ARG name str "Exact layout name"
+END
+
+TOOL get_object_type SCENE RO "Return an object type: plugin ID, instance variables, behaviors, animations, frames and image files. JPEG images are not supported."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_object_details
+  ARG name str "Exact object type name"
+END
+
+TOOL get_event_sheet SCENE RO "Return a full event sheet as raw JSON data."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC get_eventsheet_details
+  ARG name str "Exact event sheet name"
+END
+
+TOOL get_family SCENE RO "Return a family: member object type names, shared instance variables, shared behaviors."
+  FORWARD
+  LEVEL ALWAYS
+  FUNC _get_family_impl
+  ARG name str "Exact family name"
+END
