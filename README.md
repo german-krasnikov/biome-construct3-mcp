@@ -57,7 +57,7 @@ Configure a stdio client with `construct3-mcp serve --profile compact` and set `
 
 ## Develop and verify
 
-Place the pinned checkouts of `biome-dsl` and `biome-game-engine-core-mcp` next to this repository. Their revisions are recorded in [the compiler manifest](dsl/biome.project). Runtime installation needs neither checkout.
+Place the pinned checkouts of `biome-dsl` and `biome-game-engine-core-mcp` next to this repository. Their revisions are recorded in [the compiler manifest](dsl/biome.project). A newer `biome-dsl` checkout is accepted while its tool files equal the pinned revision. Runtime installation needs neither checkout.
 
 ```sh
 python3 dsl/generate.py --check
